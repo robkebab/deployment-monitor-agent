@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import {
   brokerPolicy,
   checkoutCommand,
+  commitCommand,
   pushCommand,
   remoteUrl,
   validateRepairContext,
@@ -59,13 +60,31 @@ test("checkout command fetches only the trusted PR branch and verifies its SHA",
 });
 
 test("push command uses a normal guarded push with contributor race checks", () => {
-  const command = pushCommand(context);
+  const command = pushCommand(context, "ci-fixer");
   assert.match(command, /ls-remote/);
   assert.match(command, /status --porcelain/);
-  assert.match(command, /merge-base --is-ancestor/);
+  assert.match(command, /rev-parse HEAD\^1/);
+  assert.match(command, /fix: repair failing CI/);
+  assert.match(command, /ci-fixer\[bot\]/);
   assert.match(command, /push\.followTags=false/);
   assert.match(command, /push\.recurseSubmodules=no/);
   assert.match(command, /HEAD:refs\/heads\/feature\/fix-ci/);
   assert.doesNotMatch(command, /--force|force-with-lease/);
   assert.doesNotMatch(command, /origin/);
+});
+
+test("commit command creates exactly one hook-free commit from the trusted head", () => {
+  const command = commitCommand(context, "ci-fixer");
+  assert.match(command, /core\.hooksPath=\/dev\/null/);
+  assert.match(command, /ci-fixer\[bot\]/);
+  assert.match(command, /fix: repair failing CI/);
+  assert.match(command, /rev-parse HEAD\^1/);
+  assert.match(command, new RegExp(context.headSha));
+  assert.doesNotMatch(command, /--amend|--author/);
+});
+
+test("commit command replaces an unsafe configured bot name", () => {
+  const command = commitCommand(context, "bad'name");
+  assert.match(command, /deployment-monitor-agent\[bot\]/);
+  assert.doesNotMatch(command, /bad'name/);
 });

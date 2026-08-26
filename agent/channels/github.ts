@@ -32,7 +32,7 @@ const INVESTIGATION_TASK = (suite: GitHubCheckSuiteEvent): string =>
   [
     "A GitHub Actions check suite failed on the current commit of this open pull request.",
     `Investigate check suite ${suite.checkSuiteId} at commit ${suite.headSha}.`,
-    "This version is read-only. Diagnose the failure and recommend one next action. Do not edit, commit, push, rerun workflows, or change GitHub state.",
+    "Diagnose the failure. If and only if the evidence supports one narrow, safe, verifiable repository repair, delegate exactly once to the implementer. Otherwise report the reason no change was made.",
   ].join("\n\n");
 
 async function getPullRequestSnapshot(

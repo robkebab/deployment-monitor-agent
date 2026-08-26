@@ -1,5 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { GITHUB_APP_SLUG } from "../../../lib/config.ts";
 import { mintInstallationToken } from "../../../lib/github/credentials.ts";
 import {
   brokerPolicy,
@@ -25,7 +26,9 @@ export default defineTool({
     const token = await mintInstallationToken();
     await sandbox.setNetworkPolicy(brokerPolicy(token));
     try {
-      const push = await sandbox.run({ command: pushCommand(repairContext) });
+      const push = await sandbox.run({
+        command: pushCommand(repairContext, GITHUB_APP_SLUG),
+      });
       if (push.exitCode !== 0) {
         return {
           error:

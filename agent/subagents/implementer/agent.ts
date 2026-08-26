@@ -13,6 +13,9 @@ const implementer = () =>
           items: { type: "string" },
           type: "array",
         },
+        commitSha: {
+          type: ["string", "null"],
+        },
         limitations: {
           items: { type: "string" },
           type: "array",
@@ -26,7 +29,13 @@ const implementer = () =>
           type: "array",
         },
       },
-      required: ["outcome", "changes", "verification", "limitations"],
+      required: [
+        "outcome",
+        "commitSha",
+        "changes",
+        "verification",
+        "limitations",
+      ],
       type: "object",
     },
   });

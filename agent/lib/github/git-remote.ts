@@ -7,6 +7,21 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 export const REPO_DIR = "/workspace/repo";
 
+const BOT_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+function botIdentity(configuredBotName: string): {
+  email: string;
+  name: string;
+} {
+  const botName = BOT_NAME_PATTERN.test(configuredBotName)
+    ? configuredBotName
+    : "deployment-monitor-agent";
+  return {
+    email: `${botName.toLowerCase()}[bot]@users.noreply.github.com`,
+    name: `${botName}[bot]`,
+  };
+}
+
 export function validateRepairContext(context: RepairContext): string | null {
   if (
     !REPOSITORY_PART_PATTERN.test(context.owner) ||
@@ -65,9 +80,13 @@ export function checkoutCommand(context: RepairContext): string {
   ].join(" && ");
 }
 
-export function pushCommand(context: RepairContext): string {
+export function pushCommand(
+  context: RepairContext,
+  configuredBotName: string
+): string {
   const url = remoteUrl(context);
   const branchRef = `refs/heads/${context.headBranch}`;
+  const identity = botIdentity(configuredBotName);
   const safeGit =
     `${gitEnvironment} git -c core.hooksPath=/dev/null -c core.fsmonitor=false ` +
     "-c push.followTags=false -c push.recurseSubmodules=no";
@@ -78,11 +97,43 @@ export function pushCommand(context: RepairContext): string {
     `test -z "$(${safeGit} -C '${REPO_DIR}' status --porcelain)"`,
     `local_head=$(${safeGit} -C '${REPO_DIR}' rev-parse HEAD)`,
     `test "$local_head" != '${context.headSha}'`,
-    `${safeGit} -C '${REPO_DIR}' merge-base --is-ancestor '${context.headSha}' "$local_head"`,
+    `test "$(${safeGit} -C '${REPO_DIR}' rev-parse HEAD^1)" = '${context.headSha}'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' log -1 --format=%s)" = 'fix: repair failing CI'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' log -1 --format=%an)" = '${identity.name}'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' log -1 --format=%ae)" = '${identity.email}'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' log -1 --format=%cn)" = '${identity.name}'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' log -1 --format=%ce)" = '${identity.email}'`,
     `test -z "$(${safeGit} -C '${REPO_DIR}' config --local --get-regexp '^url\\..*\\.insteadof$' || true)"`,
     `remote_head=$(${safeGit} ls-remote --exit-code '${url}' '${branchRef}' | cut -f1)`,
     `test "$remote_head" = '${context.headSha}'`,
     `${safeGit} -C '${REPO_DIR}' push '${url}' 'HEAD:${branchRef}'`,
     "printf '%s\\n' \"$local_head\"",
+  ].join(" && ");
+}
+
+export function commitCommand(
+  context: RepairContext,
+  configuredBotName: string
+): string {
+  const identity = botIdentity(configuredBotName);
+  const safeGit =
+    `${gitEnvironment} git -c core.hooksPath=/dev/null -c core.fsmonitor=false ` +
+    `-c user.name='${identity.name}' -c user.email='${identity.email}'`;
+  return [
+    "set -eu",
+    `test -d '${REPO_DIR}/.git'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' symbolic-ref --short HEAD)" = '${context.headBranch}'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' rev-parse HEAD)" = '${context.headSha}'`,
+    `test ! -e '${REPO_DIR}/.git/MERGE_HEAD'`,
+    `test ! -e '${REPO_DIR}/.git/CHERRY_PICK_HEAD'`,
+    `test ! -d '${REPO_DIR}/.git/rebase-merge'`,
+    `test ! -d '${REPO_DIR}/.git/rebase-apply'`,
+    `test -n "$(${safeGit} -C '${REPO_DIR}' status --porcelain)"`,
+    `${safeGit} -C '${REPO_DIR}' reset --mixed '${context.headSha}'`,
+    `${safeGit} -C '${REPO_DIR}' add -A`,
+    `test -n "$(${safeGit} -C '${REPO_DIR}' diff --cached --name-only)"`,
+    `${safeGit} -C '${REPO_DIR}' commit -m 'fix: repair failing CI'`,
+    `test "$(${safeGit} -C '${REPO_DIR}' rev-parse HEAD^1)" = '${context.headSha}'`,
+    `${safeGit} -C '${REPO_DIR}' rev-parse HEAD`,
   ].join(" && ");
 }
