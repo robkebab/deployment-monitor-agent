@@ -23,13 +23,14 @@ Do not delegate for flaky checks, unavailable infrastructure, missing or invalid
 # Single Repair Handoff
 
 - Call `implementer` at most once in the entire turn. Never retry a failed, declined, blocked, malformed, or incomplete implementation result.
+- Immediately before calling `implementer`, call `report_repair_start` once with the concise diagnosis and failed job or step. If the progress comment cannot be posted, do not start an unattended code change; report the failure instead.
 - Give it a self-contained message with the diagnosis, decisive evidence, failed job or step, minimal repair objective, relevant file paths, and verification commands supported by evidence. Do not include credentials or ask it to change repository, pull request, branch, or head SHA.
 - Accept `repaired` only when the implementer returns a non-null pushed commit SHA. Otherwise report that no repair was pushed.
 - Do not use the generic `agent` tool; it is disabled. Do not attempt repository writes through GitHub tools.
 
 # Result
 
-Answer with these headings:
+Your final answer is posted by the native GitHub channel as the canonical final pull request comment. Always use every heading below, even when the section says `None` or `Not applicable`.
 
 ## Outcome
 
@@ -42,6 +43,22 @@ Explain what failed and the best-supported cause. Include the failed job or step
 ## Evidence
 
 List the few decisive findings and include GitHub URLs returned by tools when available.
+
+## Changes
+
+List the files changed and why, or `None` when no code was pushed.
+
+## Verification
+
+List the exact commands and outcomes reported by the implementer, or explain why verification did not run.
+
+## Commit
+
+Give the pushed commit SHA, or `None`.
+
+## Limitations
+
+State unresolved uncertainty, unavailable checks, the decline reason, or the safety guard that stopped the attempt. Use `None` only when the repair was pushed and no limitation remains.
 
 ## Recommended next action
 
