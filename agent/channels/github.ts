@@ -1,0 +1,140 @@
+import { connectGitHubCredentials } from "@vercel/connect/eve";
+import {
+  defaultGitHubAuth,
+  githubChannel,
+  type GitHubCheckSuiteEvent,
+  type GitHubInboundContext,
+} from "eve/channels/github";
+import {
+  GITHUB_APP_SLUG,
+  GITHUB_CONNECTOR,
+  GITHUB_ORGANIZATION,
+} from "../lib/config.ts";
+import {
+  checkSuiteCandidate,
+  currentPullRequestEligible,
+  type PullRequestSnapshot,
+} from "../lib/github/event-eligibility.ts";
+import {
+  attemptReservationFromAuth,
+  stampAttemptReservation,
+} from "../lib/github/attempt-auth.ts";
+import { stampRepairContext } from "../lib/github/repair-context.ts";
+import {
+  completeAttempt,
+  reserveAttempt,
+  renewAttempt,
+} from "../lib/github/attempt-store.ts";
+
+const credentials = connectGitHubCredentials(GITHUB_CONNECTOR);
+
+const INVESTIGATION_TASK = (suite: GitHubCheckSuiteEvent): string =>
+  [
+    "A GitHub Actions check suite failed on the current commit of this open pull request.",
+    `Investigate check suite ${suite.checkSuiteId} at commit ${suite.headSha}.`,
+    "This version is read-only. Diagnose the failure and recommend one next action. Do not edit, commit, push, rerun workflows, or change GitHub state.",
+  ].join("\n\n");
+
+async function getPullRequestSnapshot(
+  ctx: GitHubInboundContext,
+  pullRequestNumber: number
+): Promise<PullRequestSnapshot | null> {
+  const response = await ctx.github.request<{
+    head?: {
+      ref?: unknown;
+      repo?: { full_name?: unknown } | null;
+      sha?: unknown;
+    };
+    number?: unknown;
+    state?: unknown;
+  }>({
+    method: "GET",
+    path: `/repos/${encodeURIComponent(ctx.repository.owner)}/${encodeURIComponent(ctx.repository.name)}/pulls/${pullRequestNumber}`,
+  });
+  const data = response.body;
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+  return {
+    headBranch: typeof data.head?.ref === "string" ? data.head.ref : undefined,
+    headRepoFullName:
+      typeof data.head?.repo?.full_name === "string"
+        ? data.head.repo.full_name
+        : undefined,
+    headSha: typeof data.head?.sha === "string" ? data.head.sha : undefined,
+    number: typeof data.number === "number" ? data.number : pullRequestNumber,
+    state: typeof data.state === "string" ? data.state : undefined,
+  };
+}
+
+export default githubChannel({
+  botName: GITHUB_APP_SLUG,
+  credentials,
+  events: {
+    async "action.result"(_event, _channel, sessionContext) {
+      const reservation = attemptReservationFromAuth(
+        sessionContext.session.auth.current
+      );
+      if (reservation) {
+        await renewAttempt(reservation);
+      }
+    },
+    async "turn.completed"(_event, _channel, sessionContext) {
+      const reservation = attemptReservationFromAuth(
+        sessionContext.session.auth.current
+      );
+      if (reservation) {
+        await completeAttempt(reservation);
+      }
+    },
+  },
+  onCheckSuite: async (ctx, suite) => {
+    const candidate = checkSuiteCandidate(
+      GITHUB_ORGANIZATION,
+      ctx.repository,
+      suite
+    );
+    if (!candidate.eligible) {
+      return null;
+    }
+    const pullRequestNumber = suite.pullRequests[0];
+    if (pullRequestNumber === undefined) {
+      return null;
+    }
+    const pullRequest = await getPullRequestSnapshot(ctx, pullRequestNumber);
+    if (
+      !pullRequest ||
+      !currentPullRequestEligible(ctx.repository, suite, pullRequest).eligible
+    ) {
+      return null;
+    }
+    if (!pullRequest.headBranch) {
+      return null;
+    }
+    const attempt = await reserveAttempt({
+      headSha: suite.headSha!,
+      owner: ctx.repository.owner,
+      pullRequestNumber,
+      repo: ctx.repository.name,
+    });
+    if (attempt.status !== "reserved") {
+      return null;
+    }
+    const auth = stampRepairContext(
+      stampAttemptReservation(defaultGitHubAuth(ctx), attempt.reservation),
+      {
+        headBranch: pullRequest.headBranch,
+        headSha: suite.headSha!,
+        owner: ctx.repository.owner,
+        pullRequestNumber,
+        repo: ctx.repository.name,
+      }
+    );
+    return {
+      auth,
+      context: [INVESTIGATION_TASK(suite)],
+      title: `Investigate failed CI on ${ctx.repository.fullName}#${pullRequestNumber}`,
+    };
+  },
+  onComment: () => null,
+});
