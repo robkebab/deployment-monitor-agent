@@ -8,6 +8,7 @@ import {
   validateRepairContext,
 } from "../../../lib/github/git-remote.ts";
 import { repairContextFromAuth } from "../../../lib/github/repair-context.ts";
+import { registerRepairLineage } from "../../../lib/github/repair-lineage.ts";
 
 export default defineTool({
   description:
@@ -23,6 +24,22 @@ export default defineTool({
       return { error: refusal, success: false as const };
     }
     const sandbox = await ctx.getSandbox();
+    const localHead = await sandbox.run({
+      command: "git -C '/workspace/repo' rev-parse HEAD",
+    });
+    const pushedHeadSha = String(localHead.stdout).trim();
+    if (localHead.exitCode !== 0 || !/^[0-9a-f]{40}$/.test(pushedHeadSha)) {
+      return {
+        error: "Unable to identify the guarded repair commit before push.",
+        success: false as const,
+      };
+    }
+    if (!(await registerRepairLineage(repairContext, pushedHeadSha))) {
+      return {
+        error: "Unable to register durable repair lineage. The commit was not pushed.",
+        success: false as const,
+      };
+    }
     const token = await mintInstallationToken();
     await sandbox.setNetworkPolicy(brokerPolicy(token));
     try {
@@ -41,7 +58,7 @@ export default defineTool({
       }
       return {
         branch: repairContext.headBranch,
-        sha: String(push.stdout).trim().split("\n").at(-1) ?? "",
+        sha: pushedHeadSha,
         success: true as const,
       };
     } finally {

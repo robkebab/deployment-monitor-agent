@@ -28,6 +28,8 @@ describe("validateRepairContext", () => {
       { ...context, owner: "acme/example" },
       { ...context, repo: "widgets'" },
       { ...context, headBranch: "refs/heads/main" },
+      { ...context, headBranch: "main" },
+      { ...context, headBranch: "master" },
       { ...context, headBranch: "feature/../main" },
       { ...context, headBranch: "feature/x.lock" },
       { ...context, headSha: "abc123" },

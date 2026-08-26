@@ -51,6 +51,13 @@ describe("checkSuiteCandidate", () => {
     assert.equal(
       checkSuiteCandidate("acme", repository, {
         ...suite,
+        action: "requested",
+      }).reason,
+      "not-completed"
+    );
+    assert.equal(
+      checkSuiteCandidate("acme", repository, {
+        ...suite,
         conclusion: "success",
       }).reason,
       "not-failure"
@@ -116,6 +123,20 @@ describe("currentPullRequestEligible", () => {
         state: "open",
       }).reason,
       "stale-head"
+    );
+    assert.equal(
+      currentPullRequestEligible(
+        repository,
+        { ...suite, headSha: null },
+        {
+          headBranch: "feature/fix-ci",
+          headRepoFullName: repository.fullName,
+          headSha: undefined,
+          number: 42,
+          state: "open",
+        }
+      ).reason,
+      "missing-head-sha"
     );
   });
 });

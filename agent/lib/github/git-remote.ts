@@ -4,6 +4,7 @@ import type { RepairContext } from "./repair-context.ts";
 const BRANCH_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?$/;
 const REPOSITORY_PART_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
+const PROTECTED_BRANCHES = new Set(["main", "master"]);
 
 export const REPO_DIR = "/workspace/repo";
 
@@ -36,7 +37,8 @@ export function validateRepairContext(context: RepairContext): string | null {
     context.headBranch.includes("@{") ||
     context.headBranch.endsWith(".lock") ||
     context.headBranch.startsWith("refs/") ||
-    context.headBranch === "HEAD"
+    context.headBranch === "HEAD" ||
+    PROTECTED_BRANCHES.has(context.headBranch)
   ) {
     return "The trusted pull request branch is invalid.";
   }

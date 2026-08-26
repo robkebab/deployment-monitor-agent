@@ -1,5 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { repairProgressCommentPolicy } from "../lib/github/approval.ts";
 import { attemptReservationFromAuth } from "../lib/github/attempt-auth.ts";
 import { renewAttempt } from "../lib/github/attempt-store.ts";
 import { mintInstallationToken } from "../lib/github/credentials.ts";
@@ -20,17 +21,7 @@ const authorization = (token: string): HeadersInit => ({
 });
 
 export default defineTool({
-  approval: ({ session }) => {
-    const auth = session.auth.current;
-    if (repairContextFromAuth(auth) && attemptReservationFromAuth(auth)) {
-      return "not-applicable";
-    }
-    return {
-      reason:
-        "Repair progress comments require a trusted failed-PR session with an active attempt reservation.",
-      type: "denied",
-    };
-  },
+  approval: repairProgressCommentPolicy,
   description:
     "Post the one repair-starting comment on the current trusted pull request immediately before delegating to the implementer. Repository and pull request are derived from session auth. Replays are deduplicated by a hidden marker for the failed head SHA.",
   inputSchema: z.object({

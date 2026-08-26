@@ -20,6 +20,7 @@ import {
   stampAttemptReservation,
 } from "../lib/github/attempt-auth.ts";
 import { stampRepairContext } from "../lib/github/repair-context.ts";
+import { claimRepairFailureHandoff } from "../lib/github/repair-lineage.ts";
 import {
   completeAttempt,
   reserveAttempt,
@@ -33,6 +34,16 @@ const INVESTIGATION_TASK = (suite: GitHubCheckSuiteEvent): string =>
     "A GitHub Actions check suite failed on the current commit of this open pull request.",
     `Investigate check suite ${suite.checkSuiteId} at commit ${suite.headSha}.`,
     "Diagnose the failure. If and only if the evidence supports one narrow, safe, verifiable repository repair, delegate exactly once to the implementer. Otherwise report the reason no change was made.",
+  ].join("\n\n");
+
+const HANDOFF_TASK = (
+  suite: GitHubCheckSuiteEvent,
+  originalHeadSha: string
+): string =>
+  [
+    "The single automated repair commit also failed GitHub Actions.",
+    `The failed agent-created commit is ${suite.headSha}; its original attempted head was ${originalHeadSha}.`,
+    "Do not delegate, edit, commit, push, or start another automated repair. Investigate the new failure read-only and post a concise human handoff with evidence, limitations, and the most useful next troubleshooting step.",
   ].join("\n\n");
 
 async function getPullRequestSnapshot(
@@ -110,6 +121,19 @@ export default githubChannel({
     }
     if (!pullRequest.headBranch) {
       return null;
+    }
+    const handoff = await claimRepairFailureHandoff({
+      owner: ctx.repository.owner,
+      pullRequestNumber,
+      pushedHeadSha: suite.headSha!,
+      repo: ctx.repository.name,
+    });
+    if (handoff) {
+      return {
+        auth: defaultGitHubAuth(ctx),
+        context: [HANDOFF_TASK(suite, handoff.originalHeadSha)],
+        title: `Hand off failed automated repair on ${ctx.repository.fullName}#${pullRequestNumber}`,
+      };
     }
     const attempt = await reserveAttempt({
       headSha: suite.headSha!,
